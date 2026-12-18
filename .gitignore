@@ -1,0 +1,6 @@
+.android/
+*.lock
+.gradle/
+build/
+local.properties
+.idea/
