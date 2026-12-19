@@ -34,13 +34,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.navajas.sabia.data.CourseBlock
+import com.navajas.sabia.data.Bloque
+import com.navajas.sabia.data.Leccion
 import com.navajas.sabia.data.CursoRepository
 
 @Composable
 fun CursoScreen() {
-    val blocks = CursoRepository.blocks
-    val lessons = blocks.flatMap { it.lessonTitles }
+    val curso = CursoRepository.curso
+    val blocks = curso.bloques
+    val lessons = blocks.map { CursoRepository.leccionPorId(it.leccionId) }
     var completedLessonCount by remember { mutableIntStateOf(0) }
     var selectedLesson by remember { mutableStateOf<Int?>(null) }
     var selectedBlock by remember { mutableStateOf<Int?>(null) }
@@ -48,7 +50,7 @@ fun CursoScreen() {
 
     if (selectedLesson != null) {
         LessonDetail(
-            lessonTitle = lessons[selectedLesson!!],
+            lesson = lessons[selectedLesson!!],
             lessonNumber = selectedLesson!! + 1,
             isCompleted = selectedLesson!! < completedLessonCount,
             onBack = { selectedLesson = null },
@@ -65,10 +67,11 @@ fun CursoScreen() {
     if (courseSelected) {
         val blockIndex = selectedBlock
         if (blockIndex != null) {
-            val blockStart = blocks.take(blockIndex).sumOf { it.lessonTitles.size }
+            val blockStart = blocks.take(blockIndex).size
 
             CourseBlockLessons(
                 block = blocks[blockIndex],
+                lesson = CursoRepository.leccionPorId(blocks[blockIndex].leccionId),
                 blockNumber = blockIndex + 1,
                 completedLessonCount = completedLessonCount,
                 blockStartIndex = blockStart,
@@ -79,7 +82,7 @@ fun CursoScreen() {
         }
 
         CourseLessons(
-            courseTitle = CursoRepository.courseTitle,
+            courseTitle = curso.titulo,
             blocks = blocks,
             completedLessonCount = completedLessonCount,
             onBack = { courseSelected = false },
@@ -109,11 +112,12 @@ fun CursoScreen() {
         Spacer(modifier = Modifier.height(20.dp))
 
         LazyColumn(
+            modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
                 CourseCard(
-                    title = CursoRepository.courseTitle,
+                    title = curso.titulo,
                     progress = (completedLessonCount * 100) / lessons.size,
                     onClick = { courseSelected = true }
                 )
@@ -175,12 +179,12 @@ private fun CourseCard(title: String, progress: Int, onClick: () -> Unit) {
 @Composable
 private fun CourseLessons(
     courseTitle: String,
-    blocks: List<CourseBlock>,
+    blocks: List<Bloque>,
     completedLessonCount: Int,
     onBack: () -> Unit,
     onBlockSelected: (Int) -> Unit
 ) {
-    val totalLessons = blocks.sumOf { it.lessonTitles.size }
+    val totalLessons = blocks.size
 
     Column(
         modifier = Modifier
@@ -213,12 +217,13 @@ private fun CourseLessons(
         Spacer(modifier = Modifier.height(20.dp))
 
         LazyColumn(
+            modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             items(blocks.size) { index ->
-                val blockStart = blocks.take(index).sumOf { it.lessonTitles.size }
+                val blockStart = blocks.take(index).size
                 val blockCompleted = blockStart < completedLessonCount &&
-                    blockStart + blocks[index].lessonTitles.size <= completedLessonCount
+                    blockStart + 1 <= completedLessonCount
                 val unlocked = blockStart <= completedLessonCount
 
                 Card(
@@ -266,7 +271,7 @@ private fun CourseLessons(
 
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = blocks[index].title,
+                                text = blocks[index].titulo,
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 color = if (unlocked) Color(0xFF26233A) else Color(0xFF9794A3)
@@ -291,7 +296,8 @@ private fun CourseLessons(
 
 @Composable
 private fun CourseBlockLessons(
-    block: CourseBlock,
+    block: Bloque,
+    lesson: Leccion,
     blockNumber: Int,
     completedLessonCount: Int,
     blockStartIndex: Int,
@@ -314,7 +320,7 @@ private fun CourseBlockLessons(
         Spacer(modifier = Modifier.height(12.dp))
 
         Text(
-            text = block.title,
+            text = block.titulo,
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold,
             color = Color(0xFF26233A)
@@ -329,9 +335,10 @@ private fun CourseBlockLessons(
         Spacer(modifier = Modifier.height(20.dp))
 
         LazyColumn(
+            modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            items(block.lessonTitles.size) { index ->
+            items(1) { index ->
                 val globalIndex = blockStartIndex + index
                 val completed = globalIndex < completedLessonCount
                 val unlocked = globalIndex <= completedLessonCount
@@ -381,7 +388,7 @@ private fun CourseBlockLessons(
 
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = block.lessonTitles[index],
+                                text = lesson.titulo,
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 color = if (unlocked) Color(0xFF26233A) else Color(0xFF9794A3)
@@ -406,7 +413,7 @@ private fun CourseBlockLessons(
 
 @Composable
 private fun LessonDetail(
-    lessonTitle: String,
+    lesson: Leccion,
     lessonNumber: Int,
     isCompleted: Boolean,
     onBack: () -> Unit,
@@ -435,7 +442,7 @@ private fun LessonDetail(
         )
         Spacer(modifier = Modifier.height(6.dp))
         Text(
-            text = lessonTitle,
+            text = lesson.titulo,
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold,
             color = Color(0xFF26233A)
@@ -458,9 +465,16 @@ private fun LessonDetail(
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "Esta lección presenta los conceptos fundamentales necesarios para comprender $lessonTitle.",
+                    text = lesson.contenido,
                     style = MaterialTheme.typography.bodyMedium,
                     color = Color(0xFF77738A)
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = lesson.fraseClave,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFF4D3F91)
                 )
             }
         }
