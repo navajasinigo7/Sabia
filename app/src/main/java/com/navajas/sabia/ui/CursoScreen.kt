@@ -39,7 +39,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.navajas.sabia.data.Leccion
+import com.navajas.sabia.data.Bloque
 import com.navajas.sabia.data.CursoRepository
+
+private data class LessonBlock(
+    val idBloque: Long,
+    val title: String,
+    val lessons: List<Leccion>
+)
 
 @Composable
 fun CursoScreen(
@@ -49,10 +56,33 @@ fun CursoScreen(
 ) {
     var curso by remember { mutableStateOf(CursoRepository.curso) }
     var lessons by remember { mutableStateOf(CursoRepository.lecciones) }
+    var bloques by remember { mutableStateOf(emptyList<Bloque>()) }
     val completedLessonCount = completedLessonIds.size
     var selectedLesson by remember { mutableStateOf<Int?>(null) }
-    var selectedBlock by remember { mutableStateOf<Int?>(null) }
+    var selectedBlock by remember { mutableStateOf<Long?>(null) }
     var courseSelected by remember { mutableStateOf(false) }
+    val lessonBlocks = remember(lessons, bloques) {
+        lessons
+            .groupBy { it.idBloque }
+            .toSortedMap()
+            .map { (idBloque, lessonsInBlock) ->
+                LessonBlock(
+                    idBloque = idBloque,
+                    title = bloques.firstOrNull { it.id == idBloque }?.nombre
+                        ?: "BLOQUE $idBloque",
+                    lessons = lessonsInBlock.sortedBy { it.orden }
+                )
+            }
+            .also { blocks ->
+                Log.d(
+                    "SabiaRepo",
+                    "Lecciones agrupadas por id_bloque: " +
+                        blocks.joinToString { block ->
+                            "bloque=${block.idBloque},lecciones=${block.lessons.joinToString { it.id.toString() }}"
+                        }
+                )
+            }
+    }
 
     LaunchedEffect(courseSelected) {
         onCourseOpenChange(courseSelected)
@@ -64,6 +94,7 @@ fun CursoScreen(
             val cursoRemoto = cursosRemotos.firstOrNull()
             if (cursoRemoto != null) {
                 curso = cursoRemoto
+                bloques = CursoRepository.fetchBloques()
                 val leccionesRemotas =
                     CursoRepository.fetchLecciones(cursoRemoto.idCurso)
                 if (leccionesRemotas.isNotEmpty()) {
@@ -98,13 +129,19 @@ fun CursoScreen(
     }
 
     if (courseSelected) {
-        val blockIndex = selectedBlock
-        if (blockIndex != null) {
-            val blockStart = blockIndex
+        val blockId = selectedBlock
+        if (blockId != null) {
+            val lessonsInBlock = lessons.filter { it.idBloque == blockId }
+                .sortedBy { it.orden }
+            val blockStart = lessons.indexOfFirst {
+                it.idBloque == blockId
+            }.coerceAtLeast(0)
 
             CourseBlockLessons(
-                lesson = lessons[blockIndex],
-                blockNumber = blockIndex + 1,
+                lessons = lessonsInBlock,
+                blockNumber = blockId,
+                blockTitle = lessonBlocks.firstOrNull { it.idBloque == blockId }?.title
+                    ?: "BLOQUE $blockId",
                 completedLessonCount = completedLessonCount,
                 completedLessonIds = completedLessonIds,
                 blockStartIndex = blockStart,
@@ -116,7 +153,7 @@ fun CursoScreen(
 
         CourseLessons(
             courseTitle = curso.nombre,
-            lessons = lessons,
+            blocks = lessonBlocks,
             completedLessonCount = completedLessonCount,
             completedLessonIds = completedLessonIds,
             onBack = { courseSelected = false },
@@ -213,13 +250,13 @@ private fun CourseCard(title: String, progress: Int, onClick: () -> Unit) {
 @Composable
 private fun CourseLessons(
     courseTitle: String,
-    lessons: List<Leccion>,
+    blocks: List<LessonBlock>,
     completedLessonCount: Int,
     completedLessonIds: Set<Long>,
     onBack: () -> Unit,
-    onBlockSelected: (Int) -> Unit
+    onBlockSelected: (Long) -> Unit
 ) {
-    val totalLessons = lessons.size
+    val totalLessons = blocks.sumOf { it.lessons.size }
 
     Column(
         modifier = Modifier
@@ -255,16 +292,20 @@ private fun CourseLessons(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            items(lessons.size) { index ->
-                val blockStart = index
-                val blockCompleted = completedLessonIds.contains(lessons[index].id)
-                val unlocked = lessons[index].orden <= completedLessonCount + 1
+            items(blocks.size) { index ->
+                val block = blocks[index]
+                val blockCompleted = block.lessons.all {
+                    completedLessonIds.contains(it.id)
+                }
+                val firstLesson = block.lessons.firstOrNull()
+                val unlocked = firstLesson != null &&
+                    firstLesson.orden <= completedLessonCount + 1
 
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
                         .then(
-                            if (unlocked) Modifier.clickable { onBlockSelected(index) }
+                            if (unlocked) Modifier.clickable { onBlockSelected(block.idBloque) }
                             else Modifier
                         ),
                     shape = RoundedCornerShape(18.dp),
@@ -305,7 +346,7 @@ private fun CourseLessons(
 
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "BLOQUE ${index + 1}. ${lessons[index].nombre}",
+                                text = block.title,
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 color = if (unlocked) Color(0xFF26233A) else Color(0xFF9794A3)
@@ -330,8 +371,9 @@ private fun CourseLessons(
 
 @Composable
 private fun CourseBlockLessons(
-    lesson: Leccion,
-    blockNumber: Int,
+    lessons: List<Leccion>,
+    blockNumber: Long,
+    blockTitle: String,
     completedLessonCount: Int,
     completedLessonIds: Set<Long>,
     blockStartIndex: Int,
@@ -354,14 +396,14 @@ private fun CourseBlockLessons(
         Spacer(modifier = Modifier.height(12.dp))
 
         Text(
-            text = lesson.nombre,
+            text = blockTitle,
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold,
             color = Color(0xFF26233A)
         )
         Spacer(modifier = Modifier.height(4.dp))
         Text(
-            text = "BLOQUE $blockNumber",
+            text = "",
             style = MaterialTheme.typography.bodyMedium,
             color = Color(0xFF77738A)
         )
@@ -372,7 +414,8 @@ private fun CourseBlockLessons(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            items(1) { index ->
+            items(lessons.size) { index ->
+                val lesson = lessons[index]
                 val globalIndex = blockStartIndex + index
                 val completed = completedLessonIds.contains(lesson.id)
                 val unlocked = lesson.orden <= completedLessonCount + 1

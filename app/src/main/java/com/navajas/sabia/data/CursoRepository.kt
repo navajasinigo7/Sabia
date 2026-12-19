@@ -29,10 +29,26 @@ data class Leccion(
     val id: Long,
     @SerialName("id_curso")
     val idCurso: Long,
+    @SerialName("id_bloque")
+    val idBloque: Long = 0,
     @SerialName("nombre")
     val nombre: String,
     @SerialName("contenido")
     val contenido: String,
+    @SerialName("orden")
+    val orden: Int,
+    @SerialName("activo")
+    val activo: Boolean
+)
+
+@Serializable
+data class Bloque(
+    @SerialName("id")
+    val id: Long,
+    @SerialName("id_curso")
+    val idCurso: Long,
+    @SerialName("nombre")
+    val nombre: String,
     @SerialName("orden")
     val orden: Int,
     @SerialName("activo")
@@ -54,6 +70,7 @@ object CursoRepository {
         Leccion(
             id = 1,
             idCurso = 1,
+            idBloque = 1,
             nombre = "Grecia: el nacimiento de la filosofía",
             contenido = "En Grecia surgió la filosofía como búsqueda racional de los primeros principios y del sentido de la naturaleza. Sócrates, Platón y Aristóteles dieron forma a preguntas que todavía siguen siendo centrales.",
             orden = 1,
@@ -62,6 +79,7 @@ object CursoRepository {
         Leccion(
             id = 2,
             idCurso = 1,
+            idBloque = 2,
             nombre = "Roma",
             contenido = "La filosofía romana integró las tradiciones griegas y las hizo practicables para la vida cotidiana y política. El estoicismo, el epicureísmo y el escepticismo influyeron especialmente en el mundo romano.",
             orden = 2,
@@ -70,6 +88,7 @@ object CursoRepository {
         Leccion(
             id = 3,
             idCurso = 1,
+            idBloque = 3,
             nombre = "Séneca y la Hispania romana",
             contenido = "Séneca, nacido en Hispania romana, llevó las ideas estoicas al centro de la reflexión moral y política. Sus cartas y escritos muestran que la libertad interior puede practicarse frente a las dificultades.",
             orden = 3,
@@ -78,6 +97,7 @@ object CursoRepository {
         Leccion(
             id = 4,
             idCurso = 1,
+            idBloque = 4,
             nombre = "Cristianismo",
             contenido = "El cristianismo reformuló la filosofía mediante las preguntas sobre Dios, la fe, la revelación y el destino humano. Agustín y otros pensadores relacionaron la tradición clásica con la doctrina cristiana.",
             orden = 4,
@@ -86,6 +106,7 @@ object CursoRepository {
         Leccion(
             id = 5,
             idCurso = 1,
+            idBloque = 5,
             nombre = "Edad Media y escolástica",
             contenido = "La escolástica medieval intentó unir fe y razón mediante métodos rigurosos de diálogo y demostración. Universidades y monasterios impulsaron debates sobre el ser, el conocimiento y la moral.",
             orden = 5,
@@ -94,6 +115,7 @@ object CursoRepository {
         Leccion(
             id = 6,
             idCurso = 1,
+            idBloque = 6,
             nombre = "Siglo de Oro y humanismo",
             contenido = "El humanismo recuperó los autores clásicos y situó al ser humano en el centro del conocimiento y la educación. En el Siglo de Oro español, filosofía y literatura convivieron en una reflexión intensa sobre la libertad.",
             orden = 6,
@@ -103,6 +125,48 @@ object CursoRepository {
 
     fun leccionPorId(id: Long): Leccion =
         lecciones.first { it.id == id }
+
+    suspend fun fetchBloques(): List<Bloque> {
+        Log.d(
+            TAG,
+            "Consultando Supabase tabla bloques"
+        )
+
+        return try {
+            val result = SupabaseClientProvider.client
+                .postgrest
+                .from("bloques")
+                .select(Columns.raw("id,id_curso,nombre,orden,activo"))
+
+            Log.d(
+                TAG,
+                "Bloques recibidos: ${result.data}"
+            )
+
+            val bloques = result.decodeList<Bloque>()
+                .sortedBy { it.orden }
+
+            Log.d(
+                "SabiaRepo",
+                "Bloques recibidos: ${bloques.map { it.nombre }}"
+            )
+
+            Log.d(
+                TAG,
+                "Datos recibidos desde Supabase (bloques): " +
+                    bloques.joinToString { "${it.id}:${it.nombre}" }
+            )
+            bloques
+        } catch (error: Throwable) {
+            Log.e(
+                TAG,
+                "Error exacto al consultar Supabase bloques: " +
+                    "${error.javaClass.simpleName}: ${error.message}",
+                error
+            )
+            emptyList()
+        }
+    }
 
     suspend fun fetchCursos(): List<Curso> {
         Log.d(
@@ -174,7 +238,7 @@ object CursoRepository {
             val result = SupabaseClientProvider.client
                 .postgrest
                 .from("lecciones")
-                .select(Columns.raw("id,id_curso,nombre,contenido,orden,activo")) {
+                .select(Columns.raw("id,id_curso,id_bloque,nombre,contenido,orden,activo")) {
                     filter {
                         eq("activo", true)
                         eq("id_curso", cursoId)
