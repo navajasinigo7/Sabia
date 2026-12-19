@@ -1,7 +1,10 @@
 package com.navajas.sabia.data
 
+import android.util.Log
+import com.navajas.sabia.BuildConfig
 import io.github.jan.supabase.postgrest.query.Order
 import io.github.jan.supabase.postgrest.postgrest
+import io.github.jan.supabase.postgrest.query.Columns
 import io.github.jan.supabase.postgrest.query.*
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -10,25 +13,35 @@ import kotlinx.serialization.Serializable
 data class Curso(
     @SerialName("id_curso")
     val idCurso: Long,
+    @SerialName("nombre")
     val nombre: String,
+    @SerialName("nivel")
     val nivel: String,
     @SerialName("total_lecciones")
-    val totalLecciones: Int,
+    val totalLecciones: Int = 0,
+    @SerialName("activo")
     val activo: Boolean
 )
 
 @Serializable
 data class Leccion(
+    @SerialName("id")
     val id: Long,
     @SerialName("id_curso")
     val idCurso: Long,
+    @SerialName("nombre")
     val nombre: String,
+    @SerialName("contenido")
     val contenido: String,
+    @SerialName("orden")
     val orden: Int,
+    @SerialName("activo")
     val activo: Boolean
 )
 
 object CursoRepository {
+    private const val TAG = "SabiaRepo"
+
     val curso = Curso(
         idCurso = 1,
         nombre = "Historia general de la filosofía",
@@ -91,27 +104,124 @@ object CursoRepository {
     fun leccionPorId(id: Long): Leccion =
         lecciones.first { it.id == id }
 
-    suspend fun fetchCursos(): List<Curso> =
-        SupabaseClientProvider.client
-            .postgrest
-            .from("Cursos")
-            .select {
-                filter {
-                    eq("activo", true)
-                }
-            }
-            .decodeList<Curso>()
+    suspend fun fetchCursos(): List<Curso> {
+        Log.d(
+            TAG,
+            "URL=${BuildConfig.SUPABASE_URL} KEY_LEN=${BuildConfig.SUPABASE_PUBLISHABLE_KEY.length}"
+        )
+        Log.d(
+            TAG,
+            "Consultando Supabase Cursos en ${BuildConfig.SUPABASE_URL}; filtro activo=true"
+        )
 
-    suspend fun fetchLecciones(cursoId: Long): List<Leccion> =
-        SupabaseClientProvider.client
-            .postgrest
-            .from("lecciones")
-            .select {
-                filter {
-                    eq("activo", true)
-                    eq("id_curso", cursoId)
+        return try {
+            val result = SupabaseClientProvider.client
+                .postgrest
+                .from("Cursos")
+                .select(Columns.raw("id_curso,nombre,nivel,total_lecciones,activo")) {
+                    filter { eq("activo", true) }
                 }
-                order("orden", Order.ASCENDING)
+
+            Log.d(
+                TAG,
+                "Cuerpo crudo recibido de Supabase tabla Cursos: ${result.data}"
+            )
+
+            val cursos = try {
+                result.decodeList<Curso>()
+            } catch (decodeError: Throwable) {
+                Log.e(
+                    TAG,
+                    "Error exacto de decodificacion Supabase Cursos: " +
+                        "${decodeError.javaClass.simpleName}: ${decodeError.message}",
+                    decodeError
+                )
+                throw decodeError
             }
-            .decodeList<Leccion>()
+
+            if (cursos.isEmpty()) {
+                Log.w(
+                    TAG,
+                    "Supabase devolvió una lista vacía para Cursos activo=true; no se usa fallback remoto."
+                )
+                throw IllegalStateException("Supabase Cursos devolvió una lista vacía")
+            }
+
+            Log.d(
+                TAG,
+                "Datos recibidos desde Supabase (Cursos): ${cursos.size} curso(s); " +
+                    "primer nombre=${cursos.first().nombre}"
+            )
+            cursos
+        } catch (error: Throwable) {
+            Log.e(
+                TAG,
+                "Error exacto al consultar Supabase Cursos: ${error.javaClass.simpleName}: ${error.message}",
+                error
+            )
+            Log.w(TAG, "Fallback local disponible en CursoRepository.curso")
+            throw error
+        }
+    }
+
+    suspend fun fetchLecciones(cursoId: Long): List<Leccion> {
+        Log.d(
+            TAG,
+            "Consultando Supabase lecciones: id_curso=$cursoId, activo=true, orden=asc"
+        )
+
+        return try {
+            val result = SupabaseClientProvider.client
+                .postgrest
+                .from("lecciones")
+                .select(Columns.raw("id,id_curso,nombre,contenido,orden,activo")) {
+                    filter {
+                        eq("activo", true)
+                        eq("id_curso", cursoId)
+                    }
+                    order("orden", Order.ASCENDING)
+                }
+
+            Log.d(
+                TAG,
+                "Lecciones recibidas: ${result.data}"
+            )
+
+            val leccionesRemotas = try {
+                result.decodeList<Leccion>()
+            } catch (decodeError: Throwable) {
+                Log.e(
+                    TAG,
+                    "Error exacto de decodificacion Supabase lecciones: " +
+                        "${decodeError.javaClass.simpleName}: ${decodeError.message}",
+                    decodeError
+                )
+                throw decodeError
+            }
+
+            if (leccionesRemotas.isEmpty()) {
+                Log.w(
+                    TAG,
+                    "Supabase devolvió una lista vacía para lecciones activo=true e id_curso=$cursoId"
+                )
+                throw IllegalStateException("Supabase lecciones devolvió una lista vacía")
+            }
+
+            val leccionesOrdenadas = leccionesRemotas.sortedBy { it.orden }
+            Log.d(
+                TAG,
+                "Datos recibidos desde Supabase (lecciones): " +
+                    "${leccionesOrdenadas.size}; orden=${leccionesOrdenadas.joinToString { it.orden.toString() }}"
+            )
+            leccionesOrdenadas
+        } catch (error: Throwable) {
+            Log.e(
+                TAG,
+                "Error exacto al consultar Supabase lecciones: ${error.javaClass.simpleName}: ${error.message}",
+                error
+            )
+            Log.w(TAG, "Fallback local disponible en CursoRepository.lecciones")
+            throw error
+        }
+    }
 }

@@ -1,5 +1,6 @@
 package com.navajas.sabia.ui
 
+import android.util.Log
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -16,6 +17,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -56,7 +59,7 @@ fun CursoScreen(
     }
 
     LaunchedEffect(Unit) {
-        runCatching {
+        try {
             val cursosRemotos = CursoRepository.fetchCursos()
             val cursoRemoto = cursosRemotos.firstOrNull()
             if (cursoRemoto != null) {
@@ -66,7 +69,15 @@ fun CursoScreen(
                 if (leccionesRemotas.isNotEmpty()) {
                     lessons = leccionesRemotas.sortedBy { it.orden }
                 }
+            } else {
+                Log.w("SabiaRepo", "UI conservó el fallback local: Supabase Cursos no devolvió cursos")
             }
+        } catch (error: Throwable) {
+            Log.e(
+                "SabiaRepo",
+                "UI conservó el fallback local tras error: ${error.javaClass.simpleName}: ${error.message}",
+                error
+            )
         }
     }
 
@@ -455,6 +466,7 @@ private fun LessonDetail(
         modifier = Modifier
             .fillMaxSize()
             .padding(horizontal = 20.dp, vertical = 24.dp)
+            .verticalScroll(rememberScrollState())
     ) {
         Text(
             text = "← Volver a las lecciones",
