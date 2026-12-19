@@ -23,6 +23,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -34,30 +35,51 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.navajas.sabia.data.Bloque
 import com.navajas.sabia.data.Leccion
 import com.navajas.sabia.data.CursoRepository
 
 @Composable
-fun CursoScreen() {
-    val curso = CursoRepository.curso
-    val blocks = curso.bloques
-    val lessons = blocks.map { CursoRepository.leccionPorId(it.leccionId) }
-    var completedLessonCount by remember { mutableIntStateOf(0) }
+fun CursoScreen(
+    completedLessonIds: Set<Long> = emptySet(),
+    onCompletedLessonChange: (Long) -> Unit = {},
+    onCourseOpenChange: (Boolean) -> Unit = {}
+) {
+    var curso by remember { mutableStateOf(CursoRepository.curso) }
+    var lessons by remember { mutableStateOf(CursoRepository.lecciones) }
+    val completedLessonCount = completedLessonIds.size
     var selectedLesson by remember { mutableStateOf<Int?>(null) }
     var selectedBlock by remember { mutableStateOf<Int?>(null) }
     var courseSelected by remember { mutableStateOf(false) }
+
+    LaunchedEffect(courseSelected) {
+        onCourseOpenChange(courseSelected)
+    }
+
+    LaunchedEffect(Unit) {
+        runCatching {
+            val cursosRemotos = CursoRepository.fetchCursos()
+            val cursoRemoto = cursosRemotos.firstOrNull()
+            if (cursoRemoto != null) {
+                curso = cursoRemoto
+                val leccionesRemotas =
+                    CursoRepository.fetchLecciones(cursoRemoto.idCurso)
+                if (leccionesRemotas.isNotEmpty()) {
+                    lessons = leccionesRemotas.sortedBy { it.orden }
+                }
+            }
+        }
+    }
 
     if (selectedLesson != null) {
         LessonDetail(
             lesson = lessons[selectedLesson!!],
             lessonNumber = selectedLesson!! + 1,
-            isCompleted = selectedLesson!! < completedLessonCount,
+            isCompleted = lessonIdCompleted(selectedLesson!!, lessons, completedLessonIds),
             onBack = { selectedLesson = null },
             onComplete = {
-                if (selectedLesson!! == completedLessonCount) {
-                    completedLessonCount++
-                }
+                val lesson = lessons[selectedLesson!!]
+                val unlocked = lesson.orden <= completedLessonCount + 1
+                if (unlocked) onCompletedLessonChange(lesson.id)
                 selectedLesson = null
             }
         )
@@ -67,13 +89,13 @@ fun CursoScreen() {
     if (courseSelected) {
         val blockIndex = selectedBlock
         if (blockIndex != null) {
-            val blockStart = blocks.take(blockIndex).size
+            val blockStart = blockIndex
 
             CourseBlockLessons(
-                block = blocks[blockIndex],
-                lesson = CursoRepository.leccionPorId(blocks[blockIndex].leccionId),
+                lesson = lessons[blockIndex],
                 blockNumber = blockIndex + 1,
                 completedLessonCount = completedLessonCount,
+                completedLessonIds = completedLessonIds,
                 blockStartIndex = blockStart,
                 onBack = { selectedBlock = null },
                 onLessonSelected = { selectedLesson = blockStart + it }
@@ -82,9 +104,10 @@ fun CursoScreen() {
         }
 
         CourseLessons(
-            courseTitle = curso.titulo,
-            blocks = blocks,
+            courseTitle = curso.nombre,
+            lessons = lessons,
             completedLessonCount = completedLessonCount,
+            completedLessonIds = completedLessonIds,
             onBack = { courseSelected = false },
             onBlockSelected = { selectedBlock = it }
         )
@@ -117,7 +140,7 @@ fun CursoScreen() {
         ) {
             item {
                 CourseCard(
-                    title = curso.titulo,
+                    title = curso.nombre,
                     progress = (completedLessonCount * 100) / lessons.size,
                     onClick = { courseSelected = true }
                 )
@@ -179,12 +202,13 @@ private fun CourseCard(title: String, progress: Int, onClick: () -> Unit) {
 @Composable
 private fun CourseLessons(
     courseTitle: String,
-    blocks: List<Bloque>,
+    lessons: List<Leccion>,
     completedLessonCount: Int,
+    completedLessonIds: Set<Long>,
     onBack: () -> Unit,
     onBlockSelected: (Int) -> Unit
 ) {
-    val totalLessons = blocks.size
+    val totalLessons = lessons.size
 
     Column(
         modifier = Modifier
@@ -220,11 +244,10 @@ private fun CourseLessons(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            items(blocks.size) { index ->
-                val blockStart = blocks.take(index).size
-                val blockCompleted = blockStart < completedLessonCount &&
-                    blockStart + 1 <= completedLessonCount
-                val unlocked = blockStart <= completedLessonCount
+            items(lessons.size) { index ->
+                val blockStart = index
+                val blockCompleted = completedLessonIds.contains(lessons[index].id)
+                val unlocked = lessons[index].orden <= completedLessonCount + 1
 
                 Card(
                     modifier = Modifier
@@ -271,7 +294,7 @@ private fun CourseLessons(
 
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = blocks[index].titulo,
+                                text = "BLOQUE ${index + 1}. ${lessons[index].nombre}",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 color = if (unlocked) Color(0xFF26233A) else Color(0xFF9794A3)
@@ -296,10 +319,10 @@ private fun CourseLessons(
 
 @Composable
 private fun CourseBlockLessons(
-    block: Bloque,
     lesson: Leccion,
     blockNumber: Int,
     completedLessonCount: Int,
+    completedLessonIds: Set<Long>,
     blockStartIndex: Int,
     onBack: () -> Unit,
     onLessonSelected: (Int) -> Unit
@@ -320,7 +343,7 @@ private fun CourseBlockLessons(
         Spacer(modifier = Modifier.height(12.dp))
 
         Text(
-            text = block.titulo,
+            text = lesson.nombre,
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold,
             color = Color(0xFF26233A)
@@ -340,8 +363,8 @@ private fun CourseBlockLessons(
         ) {
             items(1) { index ->
                 val globalIndex = blockStartIndex + index
-                val completed = globalIndex < completedLessonCount
-                val unlocked = globalIndex <= completedLessonCount
+                val completed = completedLessonIds.contains(lesson.id)
+                val unlocked = lesson.orden <= completedLessonCount + 1
 
                 Card(
                     modifier = Modifier
@@ -388,7 +411,7 @@ private fun CourseBlockLessons(
 
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = lesson.titulo,
+                                text = lesson.nombre,
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 color = if (unlocked) Color(0xFF26233A) else Color(0xFF9794A3)
@@ -409,6 +432,15 @@ private fun CourseBlockLessons(
             }
         }
     }
+}
+
+private fun lessonIdCompleted(
+    lessonIndex: Int,
+    lessons: List<Leccion>,
+    completedLessonIds: Set<Long>
+): Boolean {
+    return lessonIndex in lessons.indices &&
+        completedLessonIds.contains(lessons[lessonIndex].id)
 }
 
 @Composable
@@ -442,7 +474,7 @@ private fun LessonDetail(
         )
         Spacer(modifier = Modifier.height(6.dp))
         Text(
-            text = lesson.titulo,
+            text = lesson.nombre,
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold,
             color = Color(0xFF26233A)
@@ -468,13 +500,6 @@ private fun LessonDetail(
                     text = lesson.contenido,
                     style = MaterialTheme.typography.bodyMedium,
                     color = Color(0xFF77738A)
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-                Text(
-                    text = lesson.fraseClave,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color(0xFF4D3F91)
                 )
             }
         }

@@ -20,6 +20,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateSetOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -34,20 +36,31 @@ import com.navajas.sabia.ui.theme.SabiaTheme
 @Composable
 fun SabiaApp(modifier: Modifier = Modifier) {
     var selectedTab by remember { mutableIntStateOf(0) }
+    var navigationExpanded by remember { mutableStateOf(true) }
+    var courseOpen by remember { mutableStateOf(false) }
+    val completedLessonIds = remember { mutableStateSetOf<Long>() }
 
     Row(
         modifier = modifier
             .fillMaxSize()
             .background(Color(0xFFF7F8FC))
     ) {
-        LeftNavigation(
-            selectedTab = selectedTab,
-            onTabSelected = { selectedTab = it }
-        )
+        if (!courseOpen) {
+            LeftNavigation(
+                selectedTab = selectedTab,
+                expanded = navigationExpanded,
+                onExpandedChange = { navigationExpanded = it },
+                onTabSelected = { selectedTab = it }
+            )
+        }
 
         when (selectedTab) {
-            0 -> CursoScreen()
-            1 -> MinigameScreen()
+            0 -> CursoScreen(
+                completedLessonIds = completedLessonIds,
+                onCompletedLessonChange = { completedLessonIds.add(it) },
+                onCourseOpenChange = { courseOpen = it }
+            )
+            1 -> MinigameScreen(completedLessonIds = completedLessonIds)
         }
     }
 }
@@ -55,11 +68,13 @@ fun SabiaApp(modifier: Modifier = Modifier) {
 @Composable
 private fun LeftNavigation(
     selectedTab: Int,
+    expanded: Boolean,
+    onExpandedChange: (Boolean) -> Unit,
     onTabSelected: (Int) -> Unit
 ) {
     Surface(
         modifier = Modifier
-            .width(92.dp)
+            .width(if (expanded) 92.dp else 52.dp)
             .fillMaxSize(),
         color = Color(0xFF4D3F91),
         shadowElevation = 6.dp
@@ -72,10 +87,11 @@ private fun LeftNavigation(
             verticalArrangement = Arrangement.Top
         ) {
             Text(
-                text = "S",
+                text = if (expanded) "S" else "›",
                 color = Color.White,
                 style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.clickable { onExpandedChange(!expanded) }
             )
 
             Spacer(modifier = Modifier.height(30.dp))
@@ -83,6 +99,7 @@ private fun LeftNavigation(
             NavigationItem(
                 label = "Cursos",
                 initial = "C",
+                expanded = expanded,
                 selected = selectedTab == 0,
                 onClick = { onTabSelected(0) }
             )
@@ -92,6 +109,7 @@ private fun LeftNavigation(
             NavigationItem(
                 label = "Minijuego",
                 initial = "M",
+                expanded = expanded,
                 selected = selectedTab == 1,
                 onClick = { onTabSelected(1) }
             )
@@ -103,6 +121,7 @@ private fun LeftNavigation(
 private fun NavigationItem(
     label: String,
     initial: String,
+    expanded: Boolean,
     selected: Boolean,
     onClick: () -> Unit
 ) {
@@ -111,7 +130,7 @@ private fun NavigationItem(
 
     Column(
         modifier = Modifier
-            .width(84.dp)
+            .width(if (expanded) 84.dp else 44.dp)
             .clip(RoundedCornerShape(16.dp))
             .clickable(onClick = onClick)
             .padding(vertical = 8.dp),
@@ -132,12 +151,14 @@ private fun NavigationItem(
             )
         }
         Spacer(modifier = Modifier.height(6.dp))
-        Text(
-            text = label,
-            color = foreground,
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-        )
+        if (expanded) {
+            Text(
+                text = label,
+                color = foreground,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+            )
+        }
     }
 }
 

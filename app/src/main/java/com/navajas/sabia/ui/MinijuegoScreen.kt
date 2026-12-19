@@ -20,7 +20,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
 @Composable
-fun MinigameScreen() {
+fun MinigameScreen(completedLessonIds: Set<Long> = emptySet()) {
     Column(
         modifier = Modifier
             .fillMaxSize()
