@@ -25,6 +25,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -41,7 +42,16 @@ import androidx.compose.ui.unit.dp
 import com.navajas.sabia.data.Leccion
 import com.navajas.sabia.data.Bloque
 import com.navajas.sabia.data.Pregunta
+import com.navajas.sabia.data.Curso
 import com.navajas.sabia.data.CursoRepository
+import com.navajas.sabia.ui.theme.SabiaCard
+import com.navajas.sabia.ui.theme.SabiaPaper
+import com.navajas.sabia.ui.theme.SabiaPrimary
+import com.navajas.sabia.ui.theme.SabiaSurfaceMuted
+import com.navajas.sabia.ui.theme.SabiaTextPrimary
+import com.navajas.sabia.ui.theme.SabiaTextSecondary
+import com.navajas.sabia.ui.theme.SabiaCourseCard
+import com.navajas.sabia.ui.theme.SabiaLockedCard
 
 private data class LessonBlock(
     val idBloque: Long,
@@ -59,9 +69,14 @@ fun CursoScreen(
     getBlockTestResult: (Long) -> Pair<Int, Int>? = { null },
     onCourseOpenChange: (Boolean) -> Unit = {}
 ) {
-    var curso by remember { mutableStateOf(CursoRepository.curso) }
-    var lessons by remember { mutableStateOf(CursoRepository.lecciones) }
-    var bloques by remember { mutableStateOf(emptyList<Bloque>()) }
+    var curso by remember { mutableStateOf<Curso?>(CursoRepository.cachedCurso) }
+    var lessons by remember { mutableStateOf(CursoRepository.cachedLecciones) }
+    var bloques by remember {
+        mutableStateOf(
+            if (CursoRepository.remoteDataLoaded) CursoRepository.cachedBloques
+            else emptyList()
+        )
+    }
     val completedLessonCount = completedLessonIds.size
     var selectedLesson by remember { mutableStateOf<Int?>(null) }
     var selectedBlock by remember { mutableStateOf<Long?>(null) }
@@ -69,6 +84,7 @@ fun CursoScreen(
     var testPreguntas by remember { mutableStateOf(emptyList<Pregunta>()) }
     var testLoading by remember { mutableStateOf(false) }
     var courseSelected by remember { mutableStateOf(false) }
+    var dataLoaded by remember { mutableStateOf(CursoRepository.remoteDataLoaded) }
     val lessonBlocks = remember(lessons, bloques) {
         lessons
             .groupBy { it.idBloque }
@@ -92,10 +108,6 @@ fun CursoScreen(
             }
     }
 
-    LaunchedEffect(courseSelected) {
-        onCourseOpenChange(courseSelected)
-    }
-
     LaunchedEffect(testBlockId) {
         val blockId = testBlockId
         if (blockId != null) {
@@ -111,27 +123,15 @@ fun CursoScreen(
     }
 
     LaunchedEffect(Unit) {
-        try {
-            val cursosRemotos = CursoRepository.fetchCursos()
-            val cursoRemoto = cursosRemotos.firstOrNull()
-            if (cursoRemoto != null) {
-                curso = cursoRemoto
-                bloques = CursoRepository.fetchBloques()
-                val leccionesRemotas =
-                    CursoRepository.fetchLecciones(cursoRemoto.idCurso)
-                if (leccionesRemotas.isNotEmpty()) {
-                    lessons = leccionesRemotas.sortedBy { it.orden }
-                }
-            } else {
-                Log.w("SabiaRepo", "UI conservó el fallback local: Supabase Cursos no devolvió cursos")
+        if (!CursoRepository.remoteDataLoaded) {
+            val loaded = CursoRepository.fetchCursoCompleto()
+            if (loaded) {
+                curso = CursoRepository.cachedCurso
+                bloques = CursoRepository.cachedBloques
+                lessons = CursoRepository.cachedLecciones
             }
-        } catch (error: Throwable) {
-            Log.e(
-                "SabiaRepo",
-                "UI conservó el fallback local tras error: ${error.javaClass.simpleName}: ${error.message}",
-                error
-            )
         }
+        dataLoaded = CursoRepository.remoteDataLoaded
     }
 
     if (testBlockId != null) {
@@ -144,7 +144,7 @@ fun CursoScreen(
                 Text(
                     text = "← Volver al bloque",
                     modifier = Modifier.clickable { testBlockId = null },
-                    color = Color(0xFF4D3F91),
+                    color = SabiaPrimary,
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -183,6 +183,32 @@ fun CursoScreen(
     }
 
     if (courseSelected) {
+        if (!dataLoaded) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 20.dp, vertical = 24.dp)
+            ) {
+                Text(
+                    text = "← Volver",
+                    modifier = Modifier.clickable {
+                        courseSelected = false
+                        onCourseOpenChange(false)
+                    },
+                    color = SabiaPrimary,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(modifier = Modifier.height(18.dp))
+                Text(
+                    text = "Cargando curso...",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = SabiaTextSecondary
+                )
+            }
+            return
+        }
+
         val blockId = selectedBlock
         if (blockId != null) {
             val lessonsInBlock = lessons.filter { it.idBloque == blockId }
@@ -209,32 +235,46 @@ fun CursoScreen(
         }
 
         CourseLessons(
-            courseTitle = curso.nombre,
+            courseTitle = curso!!.nombre,
             blocks = lessonBlocks,
             completedLessonCount = completedLessonCount,
             completedLessonIds = completedLessonIds,
-            onBack = { courseSelected = false },
+            onBack = {
+                courseSelected = false
+                onCourseOpenChange(false)
+            },
             onBlockSelected = { selectedBlock = it }
         )
+        return
+    }
+
+    if (!dataLoaded || curso == null) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 20.dp, vertical = 24.dp)
+        ) {
+            Spacer(modifier = Modifier.height(24.dp))
+            Text(
+                text = "Cargando...",
+                style = MaterialTheme.typography.titleMedium,
+                color = SabiaTextSecondary
+            )
+        }
         return
     }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 20.dp, vertical = 24.dp)
+            .padding(horizontal = 20.dp)
     ) {
         Text(
-            text = "Mis cursos",
+            text = "Cursos",
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold,
-            color = Color(0xFF26233A)
-        )
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(
-            text = "Continúa aprendiendo",
-            style = MaterialTheme.typography.bodyMedium,
-            color = Color(0xFF77738A)
+            color = SabiaTextPrimary,
+            modifier = Modifier.padding(top = 24.dp)
         )
 
         Spacer(modifier = Modifier.height(20.dp))
@@ -245,59 +285,100 @@ fun CursoScreen(
         ) {
             item {
                 CourseCard(
-                    title = curso.nombre,
+                    title = curso!!.nombre,
+                    courseNumber = "01",
+                    themeLabel = curso!!.nivel.uppercase(),
+                    lessonCount = lessons.size,
                     progress = (completedLessonCount * 100) / lessons.size,
-                    onClick = { courseSelected = true }
+                    onClick = {
+                        courseSelected = true
+                        onCourseOpenChange(true)
+                    }
                 )
             }
+        }
+
+        HorizontalDivider(
+            color = SabiaTextSecondary.copy(alpha = 0.25f),
+            thickness = 1.dp
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 16.dp),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = "1 curso",
+                style = MaterialTheme.typography.labelLarge,
+                color = SabiaTextSecondary
+            )
+            Text(
+                text = "${lessons.size} lecciones",
+                style = MaterialTheme.typography.labelLarge,
+                color = SabiaTextSecondary
+            )
         }
     }
 }
 
 @Composable
-private fun CourseCard(title: String, progress: Int, onClick: () -> Unit) {
+private fun CourseCard(
+    title: String,
+    courseNumber: String,
+    themeLabel: String,
+    lessonCount: Int,
+    progress: Int,
+    onClick: () -> Unit
+) {
     Card(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick),
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = SabiaCourseCard),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Color(0xFFEDEAFB)),
-                contentAlignment = Alignment.Center
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = "$progress%",
-                    color = Color(0xFF4D3F91),
-                    fontWeight = FontWeight.Bold
+                    text = courseNumber,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = SabiaTextSecondary,
+                    fontWeight = FontWeight.Medium
+                )
+                Text(
+                    text = themeLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = SabiaTextSecondary,
+                    fontWeight = FontWeight.Medium
                 )
             }
-
-            Spacer(modifier = Modifier.width(14.dp))
-
-            Column(modifier = Modifier.weight(1f)) {
+            Spacer(modifier = Modifier.height(16.dp))
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = SabiaTextPrimary
+            )
+            Spacer(modifier = Modifier.height(20.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Bottom
+            ) {
                 Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color(0xFF26233A)
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = "$progress% completado",
+                    text = "$lessonCount lecciones",
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFF77738A)
+                    color = SabiaTextSecondary
+                )
+                Text(
+                    text = "↗",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = SabiaTextPrimary
                 )
             }
         }
@@ -323,7 +404,7 @@ private fun CourseLessons(
         Text(
             text = "← Volver",
             modifier = Modifier.clickable(onClick = onBack),
-            color = Color(0xFF4D3F91),
+            color = SabiaPrimary,
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.SemiBold
         )
@@ -334,13 +415,13 @@ private fun CourseLessons(
             text = courseTitle,
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold,
-            color = Color(0xFF26233A)
+            color = SabiaTextPrimary
         )
         Spacer(modifier = Modifier.height(4.dp))
         Text(
             text = "$completedLessonCount de $totalLessons lecciones completadas",
             style = MaterialTheme.typography.bodyMedium,
-            color = Color(0xFF77738A)
+            color = SabiaTextSecondary
         )
 
         Spacer(modifier = Modifier.height(20.dp))
@@ -365,12 +446,16 @@ private fun CourseLessons(
                             if (unlocked) Modifier.clickable { onBlockSelected(block.idBloque) }
                             else Modifier
                         ),
-                    shape = RoundedCornerShape(18.dp),
+                    shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(
-                        containerColor = if (unlocked) Color.White else Color(0xFFF0EFF4)
+                        containerColor = when {
+                            blockCompleted -> SabiaCourseCard
+                            unlocked -> SabiaCard
+                            else -> SabiaLockedCard
+                        }
                     ),
                     elevation = CardDefaults.cardElevation(
-                        defaultElevation = if (unlocked) 2.dp else 0.dp
+                        defaultElevation = if (blockCompleted || unlocked) 2.dp else 0.dp
                     )
                 ) {
                     Row(
@@ -385,16 +470,17 @@ private fun CourseLessons(
                                 .clip(CircleShape)
                                 .background(
                                     when {
-                                        blockCompleted -> Color(0xFF4D3F91)
-                                        unlocked -> Color(0xFFEDEAFB)
-                                        else -> Color(0xFFDAD8E2)
+                                        blockCompleted -> SabiaPrimary
+                                        unlocked -> SabiaPrimary
+                                        else -> SabiaLockedCard
                                     }
                                 ),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = if (blockCompleted) "✓" else "${index + 1}",
-                                color = if (blockCompleted) Color.White else Color(0xFF77738A),
+                                color = if (blockCompleted || unlocked) Color.White
+                                else SabiaTextSecondary,
                                 fontWeight = FontWeight.Bold
                             )
                         }
@@ -406,7 +492,7 @@ private fun CourseLessons(
                                 text = block.title,
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold,
-                                color = if (unlocked) Color(0xFF26233A) else Color(0xFF9794A3)
+                                color = if (unlocked) SabiaTextPrimary else SabiaTextSecondary.copy(alpha = 0.72f)
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
@@ -416,7 +502,7 @@ private fun CourseLessons(
                                     else -> "Bloqueada"
                                 },
                                 style = MaterialTheme.typography.bodySmall,
-                                color = if (unlocked) Color(0xFF4D3F91) else Color(0xFF9794A3)
+                                color = if (unlocked) SabiaPrimary else Color(0xFF9794A3)
                             )
                         }
                     }
@@ -450,7 +536,7 @@ private fun CourseBlockLessons(
         Text(
             text = "← Volver a los bloques",
             modifier = Modifier.clickable(onClick = onBack),
-            color = Color(0xFF4D3F91),
+            color = SabiaPrimary,
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.SemiBold
         )
@@ -461,13 +547,7 @@ private fun CourseBlockLessons(
             text = blockTitle,
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold,
-            color = Color(0xFF26233A)
-        )
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(
-            text = "",
-            style = MaterialTheme.typography.bodyMedium,
-            color = Color(0xFF77738A)
+            color = SabiaTextPrimary
         )
 
         Spacer(modifier = Modifier.height(20.dp))
@@ -489,12 +569,16 @@ private fun CourseBlockLessons(
                             if (unlocked) Modifier.clickable { onLessonSelected(index) }
                             else Modifier
                         ),
-                    shape = RoundedCornerShape(18.dp),
+                    shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(
-                        containerColor = if (unlocked) Color.White else Color(0xFFF0EFF4)
+                        containerColor = when {
+                            completed -> SabiaCourseCard
+                            unlocked -> SabiaCard
+                            else -> SabiaLockedCard
+                        }
                     ),
                     elevation = CardDefaults.cardElevation(
-                        defaultElevation = if (unlocked) 2.dp else 0.dp
+                        defaultElevation = if (completed || unlocked) 2.dp else 0.dp
                     )
                 ) {
                     Row(
@@ -509,16 +593,16 @@ private fun CourseBlockLessons(
                                 .clip(CircleShape)
                                 .background(
                                     when {
-                                        completed -> Color(0xFF4D3F91)
-                                        unlocked -> Color(0xFFEDEAFB)
-                                        else -> Color(0xFFDAD8E2)
+                                        completed -> SabiaPrimary
+                                        unlocked -> SabiaPrimary
+                                        else -> SabiaLockedCard
                                     }
                                 ),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = if (completed) "✓" else "${index + 1}",
-                                color = if (completed) Color.White else Color(0xFF77738A),
+                                color = if (completed || unlocked) Color.White else SabiaTextSecondary,
                                 fontWeight = FontWeight.Bold
                             )
                         }
@@ -530,7 +614,8 @@ private fun CourseBlockLessons(
                                 text = lesson.nombre,
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold,
-                                color = if (unlocked) Color(0xFF26233A) else Color(0xFF9794A3)
+                                color = if (unlocked) SabiaTextPrimary
+                                else SabiaTextSecondary.copy(alpha = 0.72f)
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
@@ -540,7 +625,7 @@ private fun CourseBlockLessons(
                                     else -> "Bloqueada"
                                 },
                                 style = MaterialTheme.typography.bodySmall,
-                                color = if (unlocked) Color(0xFF4D3F91) else Color(0xFF9794A3)
+                                color = if (unlocked) SabiaPrimary else Color(0xFF9794A3)
                             )
                         }
                     }
@@ -557,7 +642,7 @@ private fun CourseBlockLessons(
                     else "Test realizado",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
-                    color = Color(0xFF4D3F91)
+                    color = SabiaPrimary
                 )
             } else {
                 Button(
@@ -566,7 +651,7 @@ private fun CourseBlockLessons(
                         .fillMaxWidth()
                         .height(52.dp),
                     shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4D3F91))
+                    colors = ButtonDefaults.buttonColors(containerColor = SabiaPrimary)
                 ) {
                     Text(
                         text = "Hacer test del bloque",
@@ -604,7 +689,7 @@ private fun LessonDetail(
         Text(
             text = "← Volver a las lecciones",
             modifier = Modifier.clickable(onClick = onBack),
-            color = Color(0xFF4D3F91),
+            color = SabiaPrimary,
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.SemiBold
         )
@@ -659,7 +744,7 @@ private fun LessonDetail(
                 .height(52.dp),
             shape = RoundedCornerShape(14.dp),
             colors = ButtonDefaults.buttonColors(
-                containerColor = Color(0xFF4D3F91),
+                containerColor = SabiaPrimary,
                 disabledContainerColor = Color(0xFFDAD8E2)
             )
         ) {

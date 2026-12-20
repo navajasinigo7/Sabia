@@ -29,6 +29,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.navajas.sabia.data.Pregunta
+import com.navajas.sabia.ui.theme.SabiaCard
+import com.navajas.sabia.ui.theme.SabiaPrimary
+import com.navajas.sabia.ui.theme.SabiaTextPrimary
+import com.navajas.sabia.ui.theme.SabiaTextSecondary
 
 @Composable
 fun TestScreen(
@@ -54,7 +58,7 @@ fun TestScreen(
             modifier = Modifier
                 .padding(bottom = 18.dp)
                 .clickable(onClick = onBack),
-            color = Color(0xFF4D3F91),
+            color = SabiaPrimary,
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.SemiBold
         )
@@ -69,7 +73,7 @@ fun TestScreen(
             Spacer(modifier = Modifier.height(16.dp))
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = Color.White),
                 elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
             ) {
@@ -85,7 +89,7 @@ fun TestScreen(
                         text = "¡Has ganado $correctAnswers reales!",
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold,
-                        color = Color(0xFF4D3F91)
+                        color = SabiaPrimary
                     )
                 }
             }
@@ -96,7 +100,7 @@ fun TestScreen(
                     .fillMaxWidth()
                     .height(52.dp),
                 shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4D3F91))
+                colors = ButtonDefaults.buttonColors(containerColor = SabiaPrimary)
             ) {
                 Text(
                     text = "Volver al curso",
@@ -119,7 +123,7 @@ fun TestScreen(
                     .fillMaxWidth()
                     .height(52.dp),
                 shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4D3F91))
+                colors = ButtonDefaults.buttonColors(containerColor = SabiaPrimary)
             ) {
                 Text("Volver al curso", fontWeight = FontWeight.Bold)
             }
@@ -155,7 +159,7 @@ fun TestScreen(
                 val isCorrect = letter == pregunta.correcta.uppercase()
                 val isSelected = letter == selectedOption
                 val optionColor = when {
-                    answered && isCorrect -> Color(0xFF4D3F91)
+                    answered && isCorrect -> SabiaPrimary
                     answered && isSelected -> Color(0xFFB3261E)
                     else -> Color(0xFF26233A)
                 }
@@ -207,8 +211,8 @@ fun TestScreen(
             Spacer(modifier = Modifier.height(16.dp))
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = Color.White),
+                shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = SabiaCard),
                 elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
             ) {
                 Text(
@@ -237,7 +241,7 @@ fun TestScreen(
                     .fillMaxWidth()
                     .height(52.dp),
                 shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4D3F91))
+                colors = ButtonDefaults.buttonColors(containerColor = SabiaPrimary)
             ) {
                 Text(
                     text = if (currentIndex + 1 < preguntas.size)

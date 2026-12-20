@@ -2,6 +2,7 @@ package com.navajas.sabia.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,21 +25,29 @@ import androidx.compose.runtime.mutableStateSetOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.navajas.sabia.ui.theme.SabiaTheme
 import com.navajas.sabia.data.ProgresoLocalRepository
+import com.navajas.sabia.data.CursoRepository
+import com.navajas.sabia.ui.theme.SabiaPaper
+import com.navajas.sabia.ui.theme.SabiaPrimary
+import com.navajas.sabia.ui.theme.SabiaCard
+import com.navajas.sabia.ui.theme.SabiaSidebar
+import com.navajas.sabia.ui.theme.SabiaAccent
 
 @Composable
 fun SabiaApp(modifier: Modifier = Modifier) {
     var selectedTab by remember { mutableIntStateOf(0) }
-    var navigationExpanded by remember { mutableStateOf(true) }
     var courseOpen by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val progresoRepository = remember { ProgresoLocalRepository(context.applicationContext) }
@@ -58,17 +67,19 @@ fun SabiaApp(modifier: Modifier = Modifier) {
         }
     }
 
+    LaunchedEffect(Unit) {
+        CursoRepository.fetchCursoCompleto()
+    }
+
     Row(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0xFFF7F8FC))
+            .background(SabiaPaper)
     ) {
         if (!courseOpen) {
             LeftNavigation(
                 selectedTab = selectedTab,
-                expanded = navigationExpanded,
                 monedas = monedas,
-                onExpandedChange = { navigationExpanded = it },
                 onTabSelected = { selectedTab = it }
             )
         }
@@ -107,16 +118,14 @@ fun SabiaApp(modifier: Modifier = Modifier) {
 @Composable
 private fun LeftNavigation(
     selectedTab: Int,
-    expanded: Boolean,
     monedas: Int,
-    onExpandedChange: (Boolean) -> Unit,
     onTabSelected: (Int) -> Unit
 ) {
     Surface(
         modifier = Modifier
-            .width(if (expanded) 92.dp else 52.dp)
+            .width(76.dp)
             .fillMaxSize(),
-        color = Color(0xFF4D3F91),
+        color = SabiaSidebar,
         shadowElevation = 6.dp
     ) {
         Column(
@@ -127,17 +136,14 @@ private fun LeftNavigation(
             verticalArrangement = Arrangement.Top
         ) {
             Text(
-                text = if (expanded) "S" else "›",
-                color = Color.White,
+                text = "",
                 style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.clickable { onExpandedChange(!expanded) }
             )
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = if (expanded) "$monedas reales" else "$monedas",
-                color = Color.White,
+                text = "$monedas reales",
+                color = SabiaAccent,
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Bold
             )
@@ -145,9 +151,7 @@ private fun LeftNavigation(
             Spacer(modifier = Modifier.height(30.dp))
 
             NavigationItem(
-                label = "Cursos",
                 initial = "C",
-                expanded = expanded,
                 selected = selectedTab == 0,
                 onClick = { onTabSelected(0) }
             )
@@ -155,9 +159,7 @@ private fun LeftNavigation(
             Spacer(modifier = Modifier.height(12.dp))
 
             NavigationItem(
-                label = "Minijuego",
-                initial = "M",
-                expanded = expanded,
+                initial = "J",
                 selected = selectedTab == 1,
                 onClick = { onTabSelected(1) }
             )
@@ -167,18 +169,16 @@ private fun LeftNavigation(
 
 @Composable
 private fun NavigationItem(
-    label: String,
     initial: String,
-    expanded: Boolean,
     selected: Boolean,
     onClick: () -> Unit
 ) {
-    val background = if (selected) Color(0xFFFFFFFF) else Color(0xFF6255A3)
-    val foreground = if (selected) Color(0xFF4D3F91) else Color.White
+    val background = if (selected) SabiaCard else SabiaSidebar
+    val foreground = if (selected) SabiaSidebar else Color.White
 
     Column(
         modifier = Modifier
-            .width(if (expanded) 84.dp else 44.dp)
+            .width(68.dp)
             .clip(RoundedCornerShape(16.dp))
             .clickable(onClick = onClick)
             .padding(vertical = 8.dp),
@@ -188,7 +188,14 @@ private fun NavigationItem(
             modifier = Modifier
                 .size(42.dp)
                 .clip(CircleShape)
-                .background(background),
+                .background(background)
+                .then(
+                    if (!selected) {
+                        Modifier.border(1.dp, Color.White, CircleShape)
+                    } else {
+                        Modifier
+                    }
+                ),
             contentAlignment = Alignment.Center
         ) {
             Text(
@@ -196,15 +203,6 @@ private fun NavigationItem(
                 color = foreground,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold
-            )
-        }
-        Spacer(modifier = Modifier.height(6.dp))
-        if (expanded) {
-            Text(
-                text = label,
-                color = foreground,
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
             )
         }
     }

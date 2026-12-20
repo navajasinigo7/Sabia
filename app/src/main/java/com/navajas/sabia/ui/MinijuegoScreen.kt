@@ -18,6 +18,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.navajas.sabia.ui.theme.SabiaCard
+import com.navajas.sabia.ui.theme.SabiaPrimary
+import com.navajas.sabia.ui.theme.SabiaTextPrimary
+import com.navajas.sabia.ui.theme.SabiaTextSecondary
 
 @Composable
 fun MinigameScreen(completedLessonIds: Set<Long> = emptySet()) {
@@ -46,7 +50,7 @@ fun MinigameScreen(completedLessonIds: Set<Long> = emptySet()) {
                 .fillMaxWidth()
                 .height(180.dp),
             shape = RoundedCornerShape(18.dp),
-            colors = CardDefaults.cardColors(containerColor = Color(0xFF4D3F91)),
+            colors = CardDefaults.cardColors(containerColor = SabiaPrimary),
             elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
         ) {
             Box(

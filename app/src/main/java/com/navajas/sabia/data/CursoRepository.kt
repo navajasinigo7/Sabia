@@ -84,73 +84,10 @@ data class Pregunta(
 object CursoRepository {
     private const val TAG = "SabiaRepo"
 
-    val curso = Curso(
-        idCurso = 1,
-        nombre = "Historia general de la filosofía",
-        nivel = "iniciacion",
-        totalLecciones = 6,
-        activo = true
-    )
-
-    val lecciones = listOf(
-        Leccion(
-            id = 1,
-            idCurso = 1,
-            idBloque = 1,
-            nombre = "Grecia: el nacimiento de la filosofía",
-            contenido = "En Grecia surgió la filosofía como búsqueda racional de los primeros principios y del sentido de la naturaleza. Sócrates, Platón y Aristóteles dieron forma a preguntas que todavía siguen siendo centrales.",
-            orden = 1,
-            activo = true
-        ),
-        Leccion(
-            id = 2,
-            idCurso = 1,
-            idBloque = 2,
-            nombre = "Roma",
-            contenido = "La filosofía romana integró las tradiciones griegas y las hizo practicables para la vida cotidiana y política. El estoicismo, el epicureísmo y el escepticismo influyeron especialmente en el mundo romano.",
-            orden = 2,
-            activo = true
-        ),
-        Leccion(
-            id = 3,
-            idCurso = 1,
-            idBloque = 3,
-            nombre = "Séneca y la Hispania romana",
-            contenido = "Séneca, nacido en Hispania romana, llevó las ideas estoicas al centro de la reflexión moral y política. Sus cartas y escritos muestran que la libertad interior puede practicarse frente a las dificultades.",
-            orden = 3,
-            activo = true
-        ),
-        Leccion(
-            id = 4,
-            idCurso = 1,
-            idBloque = 4,
-            nombre = "Cristianismo",
-            contenido = "El cristianismo reformuló la filosofía mediante las preguntas sobre Dios, la fe, la revelación y el destino humano. Agustín y otros pensadores relacionaron la tradición clásica con la doctrina cristiana.",
-            orden = 4,
-            activo = true
-        ),
-        Leccion(
-            id = 5,
-            idCurso = 1,
-            idBloque = 5,
-            nombre = "Edad Media y escolástica",
-            contenido = "La escolástica medieval intentó unir fe y razón mediante métodos rigurosos de diálogo y demostración. Universidades y monasterios impulsaron debates sobre el ser, el conocimiento y la moral.",
-            orden = 5,
-            activo = true
-        ),
-        Leccion(
-            id = 6,
-            idCurso = 1,
-            idBloque = 6,
-            nombre = "Siglo de Oro y humanismo",
-            contenido = "El humanismo recuperó los autores clásicos y situó al ser humano en el centro del conocimiento y la educación. En el Siglo de Oro español, filosofía y literatura convivieron en una reflexión intensa sobre la libertad.",
-            orden = 6,
-            activo = true
-        )
-    )
-
-    fun leccionPorId(id: Long): Leccion =
-        lecciones.first { it.id == id }
+    var cachedCurso: Curso? = null
+    var cachedBloques: List<Bloque> = emptyList()
+    var cachedLecciones: List<Leccion> = emptyList()
+    var remoteDataLoaded = false
 
     suspend fun fetchBloques(): List<Bloque> {
         Log.d(
@@ -249,7 +186,6 @@ object CursoRepository {
                 "Error exacto al consultar Supabase Cursos: ${error.javaClass.simpleName}: ${error.message}",
                 error
             )
-            Log.w(TAG, "Fallback local disponible en CursoRepository.curso")
             throw error
         }
     }
@@ -310,8 +246,34 @@ object CursoRepository {
                 "Error exacto al consultar Supabase lecciones: ${error.javaClass.simpleName}: ${error.message}",
                 error
             )
-            Log.w(TAG, "Fallback local disponible en CursoRepository.lecciones")
             throw error
+        }
+    }
+
+    suspend fun fetchCursoCompleto(): Boolean {
+        if (remoteDataLoaded) return true
+
+        return try {
+            val cursosRemotos = fetchCursos()
+            val cursoRemoto = cursosRemotos.firstOrNull()
+            if (cursoRemoto == null) return false
+
+            val bloquesRemotos = fetchBloques()
+            val leccionesRemotas = fetchLecciones(cursoRemoto.idCurso)
+
+            cachedCurso = cursoRemoto
+            cachedBloques = bloquesRemotos
+            cachedLecciones = leccionesRemotas.sortedBy { it.orden }
+            remoteDataLoaded = true
+            true
+        } catch (error: Throwable) {
+            Log.e(
+                TAG,
+                "Error cargando datos completos del curso: " +
+                    "${error.javaClass.simpleName}: ${error.message}",
+                error
+            )
+            false
         }
     }
 
