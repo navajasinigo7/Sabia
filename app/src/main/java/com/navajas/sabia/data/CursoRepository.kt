@@ -55,6 +55,32 @@ data class Bloque(
     val activo: Boolean
 )
 
+@Serializable
+data class Pregunta(
+    @SerialName("id")
+    val id: Long,
+    @SerialName("id_bloque")
+    val idBloque: Long,
+    @SerialName("pregunta")
+    val pregunta: String,
+    @SerialName("opcion_a")
+    val opcionA: String,
+    @SerialName("opcion_b")
+    val opcionB: String,
+    @SerialName("opcion_c")
+    val opcionC: String,
+    @SerialName("opcion_d")
+    val opcionD: String,
+    @SerialName("correcta")
+    val correcta: String,
+    @SerialName("activo")
+    val activo: Boolean,
+    @SerialName("explicacion")
+    val explicacion: String = "",
+    @SerialName("orden")
+    val orden: Int = 0
+)
+
 object CursoRepository {
     private const val TAG = "SabiaRepo"
 
@@ -286,6 +312,52 @@ object CursoRepository {
             )
             Log.w(TAG, "Fallback local disponible en CursoRepository.lecciones")
             throw error
+        }
+    }
+
+    suspend fun fetchPreguntasPorBloque(idBloque: Long): List<Pregunta> {
+        Log.d(
+            TAG,
+            "Consultando preguntas: id_bloque=$idBloque, activo=true"
+        )
+
+        return try {
+            val result = SupabaseClientProvider.client
+                .postgrest
+                .from("preguntas")
+                .select(
+                    Columns.raw(
+                        "id,id_bloque,pregunta,opcion_a,opcion_b,opcion_c,opcion_d,correcta,activo,explicacion,orden"
+                    )
+                ) {
+                    filter {
+                        eq("activo", true)
+                        eq("id_bloque", idBloque)
+                    }
+                    order("orden", Order.ASCENDING)
+                }
+
+            Log.d(
+                "SabiaRepo",
+                "Preguntas bloque $idBloque: ${result.data}"
+            )
+
+            val preguntas = result.decodeList<Pregunta>()
+                .sortedBy { it.orden }
+
+            Log.d(
+                "SabiaRepo",
+                "Preguntas recibidas bloque $idBloque: ${preguntas.size}"
+            )
+            preguntas
+        } catch (error: Throwable) {
+            Log.e(
+                TAG,
+                "Error exacto al consultar preguntas del bloque $idBloque: " +
+                    "${error.javaClass.simpleName}: ${error.message}",
+                error
+            )
+            emptyList()
         }
     }
 }

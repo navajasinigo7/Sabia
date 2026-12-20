@@ -40,6 +40,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.navajas.sabia.data.Leccion
 import com.navajas.sabia.data.Bloque
+import com.navajas.sabia.data.Pregunta
 import com.navajas.sabia.data.CursoRepository
 
 private data class LessonBlock(
@@ -51,7 +52,11 @@ private data class LessonBlock(
 @Composable
 fun CursoScreen(
     completedLessonIds: Set<Long> = emptySet(),
+    monedas: Int = 0,
+    completedTestBlockIds: Set<Long> = emptySet(),
     onCompletedLessonChange: (Long) -> Unit = {},
+    onTestCompleted: (Long, Int, Int) -> Unit = { _, _, _ -> },
+    getBlockTestResult: (Long) -> Pair<Int, Int>? = { null },
     onCourseOpenChange: (Boolean) -> Unit = {}
 ) {
     var curso by remember { mutableStateOf(CursoRepository.curso) }
@@ -60,6 +65,9 @@ fun CursoScreen(
     val completedLessonCount = completedLessonIds.size
     var selectedLesson by remember { mutableStateOf<Int?>(null) }
     var selectedBlock by remember { mutableStateOf<Long?>(null) }
+    var testBlockId by remember { mutableStateOf<Long?>(null) }
+    var testPreguntas by remember { mutableStateOf(emptyList<Pregunta>()) }
+    var testLoading by remember { mutableStateOf(false) }
     var courseSelected by remember { mutableStateOf(false) }
     val lessonBlocks = remember(lessons, bloques) {
         lessons
@@ -88,6 +96,20 @@ fun CursoScreen(
         onCourseOpenChange(courseSelected)
     }
 
+    LaunchedEffect(testBlockId) {
+        val blockId = testBlockId
+        if (blockId != null) {
+            testLoading = true
+            testPreguntas = emptyList()
+            testPreguntas = CursoRepository.fetchPreguntasPorBloque(blockId)
+                .sortedBy { it.orden }
+            testLoading = false
+        } else {
+            testPreguntas = emptyList()
+            testLoading = false
+        }
+    }
+
     LaunchedEffect(Unit) {
         try {
             val cursosRemotos = CursoRepository.fetchCursos()
@@ -110,6 +132,38 @@ fun CursoScreen(
                 error
             )
         }
+    }
+
+    if (testBlockId != null) {
+        if (testLoading) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 20.dp, vertical = 24.dp)
+            ) {
+                Text(
+                    text = "← Volver al bloque",
+                    modifier = Modifier.clickable { testBlockId = null },
+                    color = Color(0xFF4D3F91),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(modifier = Modifier.height(18.dp))
+                Text(
+                    text = "Cargando test...",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Color(0xFF77738A)
+                )
+            }
+        } else {
+            TestScreen(
+                idBloque = testBlockId!!,
+                preguntas = testPreguntas,
+                onTestCompleted = onTestCompleted,
+                onBack = { testBlockId = null }
+            )
+        }
+        return
     }
 
     if (selectedLesson != null) {
@@ -144,8 +198,11 @@ fun CursoScreen(
                     ?: "BLOQUE $blockId",
                 completedLessonCount = completedLessonCount,
                 completedLessonIds = completedLessonIds,
+                testCompleted = completedTestBlockIds.contains(blockId),
+                testResult = getBlockTestResult(blockId),
                 blockStartIndex = blockStart,
                 onBack = { selectedBlock = null },
+                onTest = { testBlockId = blockId },
                 onLessonSelected = { selectedLesson = blockStart + it }
             )
             return
@@ -376,10 +433,15 @@ private fun CourseBlockLessons(
     blockTitle: String,
     completedLessonCount: Int,
     completedLessonIds: Set<Long>,
+    testCompleted: Boolean,
+    testResult: Pair<Int, Int>?,
     blockStartIndex: Int,
     onBack: () -> Unit,
+    onTest: () -> Unit,
     onLessonSelected: (Int) -> Unit
 ) {
+    val allLessonsCompleted = lessons.all { completedLessonIds.contains(it.id) }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -482,6 +544,34 @@ private fun CourseBlockLessons(
                             )
                         }
                     }
+                }
+            }
+        }
+        if (allLessonsCompleted) {
+            Spacer(modifier = Modifier.height(12.dp))
+            if (testCompleted) {
+                val result = testResult
+                Text(
+                    text = if (result != null)
+                        "Test realizado: ${result.first}/${result.second} aciertos, ${result.first} reales ganadas"
+                    else "Test realizado",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFF4D3F91)
+                )
+            } else {
+                Button(
+                    onClick = onTest,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4D3F91))
+                ) {
+                    Text(
+                        text = "Hacer test del bloque",
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
         }

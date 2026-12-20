@@ -24,6 +24,7 @@ import androidx.compose.runtime.mutableStateSetOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -32,13 +33,30 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.navajas.sabia.ui.theme.SabiaTheme
+import com.navajas.sabia.data.ProgresoLocalRepository
 
 @Composable
 fun SabiaApp(modifier: Modifier = Modifier) {
     var selectedTab by remember { mutableIntStateOf(0) }
     var navigationExpanded by remember { mutableStateOf(true) }
     var courseOpen by remember { mutableStateOf(false) }
-    val completedLessonIds = remember { mutableStateSetOf<Long>() }
+    val context = LocalContext.current
+    val progresoRepository = remember { ProgresoLocalRepository(context.applicationContext) }
+    val completedLessonIds = remember {
+        mutableStateSetOf<Long>().apply {
+            progresoRepository.getCompletedLessonIds()
+                .mapNotNull { it.toLongOrNull() }
+                .forEach { add(it) }
+        }
+    }
+    var monedas by remember { mutableIntStateOf(progresoRepository.getCoins()) }
+    val completedTestBlockIds = remember {
+        mutableStateSetOf<Long>().apply {
+            progresoRepository.getCompletedTestBlockIds()
+                .mapNotNull { it.toLongOrNull() }
+                .forEach { add(it) }
+        }
+    }
 
     Row(
         modifier = modifier
@@ -49,6 +67,7 @@ fun SabiaApp(modifier: Modifier = Modifier) {
             LeftNavigation(
                 selectedTab = selectedTab,
                 expanded = navigationExpanded,
+                monedas = monedas,
                 onExpandedChange = { navigationExpanded = it },
                 onTabSelected = { selectedTab = it }
             )
@@ -57,7 +76,27 @@ fun SabiaApp(modifier: Modifier = Modifier) {
         when (selectedTab) {
             0 -> CursoScreen(
                 completedLessonIds = completedLessonIds,
-                onCompletedLessonChange = { completedLessonIds.add(it) },
+                monedas = monedas,
+                completedTestBlockIds = completedTestBlockIds,
+                onCompletedLessonChange = { lessonId ->
+                    completedLessonIds.add(lessonId)
+                    progresoRepository.setCompletedLessonIds(
+                        completedLessonIds.map { it.toString() }.toSet()
+                    )
+                },
+                onTestCompleted = { blockId, aciertos, total ->
+                    if (completedTestBlockIds.add(blockId)) {
+                        monedas += aciertos
+                        progresoRepository.setCoins(monedas)
+                        progresoRepository.setCompletedTestBlockIds(
+                            completedTestBlockIds.map { it.toString() }.toSet()
+                        )
+                        progresoRepository.setBlockTestResult(blockId, aciertos, total)
+                    }
+                },
+                getBlockTestResult = { blockId ->
+                    progresoRepository.getBlockTestResult(blockId)
+                },
                 onCourseOpenChange = { courseOpen = it }
             )
             1 -> MinigameScreen(completedLessonIds = completedLessonIds)
@@ -69,6 +108,7 @@ fun SabiaApp(modifier: Modifier = Modifier) {
 private fun LeftNavigation(
     selectedTab: Int,
     expanded: Boolean,
+    monedas: Int,
     onExpandedChange: (Boolean) -> Unit,
     onTabSelected: (Int) -> Unit
 ) {
@@ -92,6 +132,14 @@ private fun LeftNavigation(
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.clickable { onExpandedChange(!expanded) }
+            )
+
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = if (expanded) "$monedas reales" else "$monedas",
+                color = Color.White,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold
             )
 
             Spacer(modifier = Modifier.height(30.dp))
