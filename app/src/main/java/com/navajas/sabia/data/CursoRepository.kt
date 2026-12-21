@@ -15,10 +15,12 @@ data class Curso(
     val idCurso: Long,
     @SerialName("nombre")
     val nombre: String,
-    @SerialName("nivel")
-    val nivel: String,
+    @SerialName("categoria")
+    val categoria: String,
     @SerialName("total_lecciones")
     val totalLecciones: Int = 0,
+    @SerialName("orden")
+    val orden: Int = 0,
     @SerialName("activo")
     val activo: Boolean
 )
@@ -85,8 +87,11 @@ object CursoRepository {
     private const val TAG = "SabiaRepo"
 
     var cachedCurso: Curso? = null
+    var cachedCursos: List<Curso> = emptyList()
     var cachedBloques: List<Bloque> = emptyList()
     var cachedLecciones: List<Leccion> = emptyList()
+    var cachedBloquesPorCurso: Map<Long, List<Bloque>> = emptyMap()
+    var cachedLeccionesPorCurso: Map<Long, List<Leccion>> = emptyMap()
     var remoteDataLoaded = false
 
     suspend fun fetchBloques(): List<Bloque> {
@@ -131,6 +136,35 @@ object CursoRepository {
         }
     }
 
+    suspend fun fetchBloquesPorCurso(cursoId: Long): List<Bloque> =
+        try {
+            val result = SupabaseClientProvider.client
+                .postgrest
+                .from("bloques")
+                .select(Columns.raw("id,id_curso,nombre,orden,activo")) {
+                    filter {
+                        eq("id_curso", cursoId)
+                        eq("activo", true)
+                    }
+                    order("orden", Order.ASCENDING)
+                }
+
+            Log.d(
+                TAG,
+                "Bloques recibidos curso $cursoId: ${result.data}"
+            )
+
+            result.decodeList<Bloque>().sortedBy { it.orden }
+        } catch (error: Throwable) {
+            Log.e(
+                TAG,
+                "Error exacto al consultar bloques del curso $cursoId: " +
+                    "${error.javaClass.simpleName}: ${error.message}",
+                error
+            )
+            emptyList()
+        }
+
     suspend fun fetchCursos(): List<Curso> {
         Log.d(
             TAG,
@@ -145,8 +179,9 @@ object CursoRepository {
             val result = SupabaseClientProvider.client
                 .postgrest
                 .from("Cursos")
-                .select(Columns.raw("id_curso,nombre,nivel,total_lecciones,activo")) {
+                .select(Columns.raw("id_curso,nombre,categoria,total_lecciones,orden,activo")) {
                     filter { eq("activo", true) }
+                    order("orden", Order.ASCENDING)
                 }
 
             Log.d(
@@ -179,7 +214,16 @@ object CursoRepository {
                 "Datos recibidos desde Supabase (Cursos): ${cursos.size} curso(s); " +
                     "primer nombre=${cursos.first().nombre}"
             )
-            cursos
+            cursos.sortedWith(
+                compareBy<Curso> { curso ->
+                    when (curso.categoria.trim().lowercase()) {
+                        "iniciacion", "iniciación" -> 0
+                        "autores" -> 1
+                        "debate" -> 2
+                        else -> 3
+                    }
+                }.thenBy { it.orden }
+            )
         } catch (error: Throwable) {
             Log.e(
                 TAG,
@@ -230,7 +274,7 @@ object CursoRepository {
                     TAG,
                     "Supabase devolvió una lista vacía para lecciones activo=true e id_curso=$cursoId"
                 )
-                throw IllegalStateException("Supabase lecciones devolvió una lista vacía")
+                return emptyList()
             }
 
             val leccionesOrdenadas = leccionesRemotas.sortedBy { it.orden }
@@ -255,15 +299,25 @@ object CursoRepository {
 
         return try {
             val cursosRemotos = fetchCursos()
-            val cursoRemoto = cursosRemotos.firstOrNull()
-            if (cursoRemoto == null) return false
+            if (cursosRemotos.isEmpty()) return false
 
-            val bloquesRemotos = fetchBloques()
-            val leccionesRemotas = fetchLecciones(cursoRemoto.idCurso)
+            val bloquesPorCurso = mutableMapOf<Long, List<Bloque>>()
+            val leccionesPorCurso = mutableMapOf<Long, List<Leccion>>()
 
-            cachedCurso = cursoRemoto
-            cachedBloques = bloquesRemotos
-            cachedLecciones = leccionesRemotas.sortedBy { it.orden }
+            cursosRemotos.forEach { cursoRemoto ->
+                val bloquesRemotos = fetchBloquesPorCurso(cursoRemoto.idCurso)
+                val leccionesRemotas = fetchLecciones(cursoRemoto.idCurso)
+                bloquesPorCurso[cursoRemoto.idCurso] = bloquesRemotos
+                leccionesPorCurso[cursoRemoto.idCurso] =
+                    leccionesRemotas.sortedBy { it.orden }
+            }
+
+            cachedCursos = cursosRemotos
+            cachedCurso = cursosRemotos.firstOrNull()
+            cachedBloquesPorCurso = bloquesPorCurso
+            cachedLeccionesPorCurso = leccionesPorCurso
+            cachedBloques = bloquesPorCurso[cachedCurso?.idCurso] ?: emptyList()
+            cachedLecciones = leccionesPorCurso[cachedCurso?.idCurso] ?: emptyList()
             remoteDataLoaded = true
             true
         } catch (error: Throwable) {

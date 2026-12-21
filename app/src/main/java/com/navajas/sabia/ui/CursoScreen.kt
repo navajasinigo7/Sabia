@@ -70,6 +70,8 @@ fun CursoScreen(
     onCourseOpenChange: (Boolean) -> Unit = {}
 ) {
     var curso by remember { mutableStateOf<Curso?>(CursoRepository.cachedCurso) }
+    var cursos by remember { mutableStateOf(CursoRepository.cachedCursos) }
+    var cursoSeleccionado by remember { mutableStateOf<Curso?>(CursoRepository.cachedCurso) }
     var lessons by remember { mutableStateOf(CursoRepository.cachedLecciones) }
     var bloques by remember {
         mutableStateOf(
@@ -127,6 +129,8 @@ fun CursoScreen(
             val loaded = CursoRepository.fetchCursoCompleto()
             if (loaded) {
                 curso = CursoRepository.cachedCurso
+                cursos = CursoRepository.cachedCursos
+                cursoSeleccionado = CursoRepository.cachedCurso
                 bloques = CursoRepository.cachedBloques
                 lessons = CursoRepository.cachedLecciones
             }
@@ -235,7 +239,7 @@ fun CursoScreen(
         }
 
         CourseLessons(
-            courseTitle = curso!!.nombre,
+            courseTitle = cursoSeleccionado?.nombre ?: "",
             blocks = lessonBlocks,
             completedLessonCount = completedLessonCount,
             completedLessonIds = completedLessonIds,
@@ -248,7 +252,7 @@ fun CursoScreen(
         return
     }
 
-    if (!dataLoaded || curso == null) {
+    if (!dataLoaded || cursos.isEmpty()) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -283,18 +287,75 @@ fun CursoScreen(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            item {
+            val orderedCursos = cursos.sortedWith(
+                compareBy<Curso> { curso ->
+                    when (curso.categoria.trim().lowercase()) {
+                        "iniciacion", "iniciación" -> 0
+                        "autores" -> 1
+                        "debate" -> 2
+                        else -> 3
+                    }
+                }.thenBy { it.orden }
+            )
+
+            orderedCursos
+                .groupBy { it.categoria.trim().lowercase() }
+                .toSortedMap(
+                    compareBy<String> { category ->
+                        when (category) {
+                            "iniciacion", "iniciación" -> 0
+                            "autores" -> 1
+                            "debate" -> 2
+                            else -> 3
+                        }
+                    }
+                )
+                .forEach { (category, categoryCursos) ->
+                    val displayCategory = when (category) {
+                        "iniciacion", "iniciación" -> "Iniciación"
+                        "autores" -> "Autores"
+                        "debate" -> "Debate"
+                        else -> category.replaceFirstChar { it.titlecase() }
+                    }
+
+                    item(key = "header-$category") {
+                        Text(
+                            text = displayCategory,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = SabiaTextPrimary,
+                            modifier = Modifier.padding(top = 8.dp, bottom = 4.dp)
+                        )
+                    }
+
+                    items(categoryCursos.size, key = { categoryCursos[it].idCurso }) { index ->
+                        val cursoItem = categoryCursos[index]
+                val lessonCount =
+                    CursoRepository.cachedLeccionesPorCurso[cursoItem.idCurso]?.size ?: 0
                 CourseCard(
-                    title = curso!!.nombre,
-                    courseNumber = "01",
-                    themeLabel = curso!!.nivel.uppercase(),
-                    lessonCount = lessons.size,
-                    progress = (completedLessonCount * 100) / lessons.size,
+                    title = cursoItem.nombre,
+                            courseNumber = (orderedCursos.indexOf(cursoItem) + 1)
+                                .toString()
+                                .padStart(2, '0'),
+                    themeLabel = cursoItem.categoria.uppercase(),
+                    lessonCount = lessonCount,
+                    progress = if (lessonCount > 0)
+                        (completedLessonCount * 100) / lessonCount
+                    else 0,
                     onClick = {
+                        cursoSeleccionado = cursoItem
+                        curso = cursoItem
+                        bloques = CursoRepository.cachedBloquesPorCurso[cursoItem.idCurso]
+                            ?: emptyList()
+                        lessons = CursoRepository.cachedLeccionesPorCurso[cursoItem.idCurso]
+                            ?: emptyList()
+                        selectedLesson = null
+                        selectedBlock = null
                         courseSelected = true
                         onCourseOpenChange(true)
                     }
                 )
+                    }
             }
         }
 
@@ -309,12 +370,14 @@ fun CursoScreen(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
-                text = "1 curso",
+                text = "${cursos.size} cursos",
                 style = MaterialTheme.typography.labelLarge,
                 color = SabiaTextSecondary
             )
             Text(
-                text = "${lessons.size} lecciones",
+                text = "${cursos.sumOf { cursoItem ->
+                    CursoRepository.cachedLeccionesPorCurso[cursoItem.idCurso]?.size ?: 0
+                }} lecciones",
                 style = MaterialTheme.typography.labelLarge,
                 color = SabiaTextSecondary
             )
